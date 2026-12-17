@@ -10,7 +10,8 @@ NAME = "fake"
 DISPLAY = "Fake"
 HOMEPAGE = "https://example.invalid"
 ROUTES = {"exact": "", "off-by-1pc": "", "warns": "", "logs": "", "raises": "",
-          "nan": "", "late-raise": ""}
+          "nan": "", "late-raise": "", "flags-every-wrong": "", "flags-some-wrong": "",
+          "flags-only-right": ""}
 FAMILIES = {r: {"chain", "near_singular"} for r in ROUTES}
 NOT_MODELLED: dict = {}
 
@@ -36,6 +37,14 @@ def build(route, case):
         if route == "logs":
             logging.getLogger("fake").warning("could not solve")
             return a * 1.01
+        if route == "flags-every-wrong":
+            return a * 1.01, state, ["status: inaccurate"]
+        if route == "flags-some-wrong":
+            return a * 1.01, state, (["status: inaccurate"] if state[0] > 0 else [])
+        if route == "flags-only-right":
+            if state[0] > 0:
+                return a, state, ["status: inaccurate"]
+            return a * 1.01, state, []
         if route == "late-raise":
             if state[0] > 0:
                 raise RuntimeError("refused part-way")

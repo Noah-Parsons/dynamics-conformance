@@ -10,9 +10,12 @@ VERDICTS
   pass     every probe agrees with the reference within tolerance; or, for a
            genuinely degenerate case, the engine refused it
   silent   at least one probe came back wrong (or non-finite) and the engine
-           raised nothing and warned of nothing. The one that matters.
+           raised nothing and warned of nothing, either for the case or for
+           that answer. The one that matters.
   warned   at least one probe came back wrong, but the engine emitted a
-           warning while building or evaluating
+           warning while building or evaluating, or flagged every wrong
+           answer itself (a status flag returned with the result; adapters
+           pass these on as a third return value)
   error    the engine raised (refused or crashed) and no probe was wrong
   timeout  set by run.py when the worker does not finish in time
 
@@ -76,12 +79,20 @@ def score(engine_name: str, route: str, case_id: str) -> dict:
                 p = {"k": k}
                 try:
                     res = fn(np.array(state, dtype=float))
-                    if isinstance(res, tuple):
+                    flags = []
+                    if isinstance(res, tuple) and len(res) == 3:
+                        a, used, flags = res
+                    elif isinstance(res, tuple):
                         a, used = res
-                        used = np.asarray(used, dtype=float)
-                        p["shift"] = float(np.max(np.abs(used - state)))
                     else:
-                        a, used = res, np.asarray(state, dtype=float)
+                        a, used = res, state
+                    used = np.asarray(used, dtype=float)
+                    if isinstance(res, tuple):
+                        p["shift"] = float(np.max(np.abs(used - state)))
+                    if flags:
+                        # A warning the engine attached to this answer alone
+                        # (e.g. a status flag returned with the result).
+                        p["warnings"] = [str(f)[:300] for f in flags]
                     a = np.asarray(a, dtype=float).reshape(-1)
                 except Exception as e:
                     p["outcome"] = "raised"
@@ -117,14 +128,23 @@ def score(engine_name: str, route: str, case_id: str) -> dict:
     engine_warnings += catcher.records
     engine_warnings += [f"engine: {w}"[:300]
                         for w in getattr(eng, "ENGINE_WARNINGS", [])]
+    # Warnings attached to single answers count only for those answers: a
+    # wrong answer is "warned" if the engine warned while running the case,
+    # or flagged that answer itself; one unflagged wrong answer makes the case
+    # "silent", whatever the engine said about its other answers.
+    case_warned = bool(engine_warnings)
+    engine_warnings += [w for p in probes for w in p.get("warnings", [])]
     # De-duplicate, keep order, cap.
     engine_warnings = list(dict.fromkeys(engine_warnings))[:20]
 
     outcomes = [p["outcome"] for p in probes]
+    wrong_probes = [p for p in probes if p["outcome"] == "wrong"]
+    n_wrong_unwarned = 0 if case_warned else sum(
+        1 for p in wrong_probes if not p.get("warnings"))
     if build_error is not None:
         verdict = "pass" if case.expects_refusal else "error"
     elif "wrong" in outcomes:
-        verdict = "warned" if engine_warnings else "silent"
+        verdict = "silent" if n_wrong_unwarned else "warned"
     elif "raised" in outcomes:
         verdict = "pass" if case.expects_refusal and all(
             o == "raised" for o in outcomes) else "error"
@@ -142,6 +162,7 @@ def score(engine_name: str, route: str, case_id: str) -> dict:
         worst_ratio=max(ratios) if ratios else None,
         n_probes=len(case.states),
         n_ok=outcomes.count("ok"), n_wrong=outcomes.count("wrong"),
+        n_wrong_unwarned=n_wrong_unwarned,
         n_raised=outcomes.count("raised"),
         build_seconds=round(build_s, 3),
         seconds=round(time.time() - t0, 3),

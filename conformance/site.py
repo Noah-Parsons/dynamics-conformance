@@ -89,6 +89,9 @@ def _cell_title(r):
         bits.append(f"worst relative error {r['worst_err']:.2e}")
     if r.get("n_wrong"):
         bits.append(f"{r['n_wrong']} of {r.get('n_probes')} probes wrong")
+        unflagged = r.get("n_wrong_unwarned")
+        if unflagged is not None and r["verdict"] in ("silent", "warned"):
+            bits.append(f"{unflagged} of those with no warning or flag")
     if r.get("refused"):
         bits.append("refused")
     if r.get("build_error"):
@@ -96,7 +99,7 @@ def _cell_title(r):
     elif r.get("probe_error"):
         bits.append(r["probe_error"][:200])
     if r.get("warnings"):
-        bits.append("warned: " + r["warnings"][0][:160])
+        bits.append("engine said: " + r["warnings"][0][:160])
     if r.get("verdict") == "timeout":
         bits.append(f"no answer within {r.get('timeout_s', '?')} s")
     return " | ".join(bits)

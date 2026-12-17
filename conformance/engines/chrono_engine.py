@@ -3,11 +3,17 @@ Project Chrono (PyChrono), driven two ways.
 
   assembly         DoAssembly(full) and then each body's GetPosDt2(): the
                    accelerations Chrono hands a Python user after assembling a
-                   state. At the acceleration level this returns a velocity-
-                   increment measure that omits the quadratic-velocity
-                   constraint term (projectchrono/chrono#846), so it is
-                   expected to be wrong wherever bodies move. This route is
-                   tracked so the page shows the release in which that changes.
+                   state, with Chrono's default solver. Up to the 10.0
+                   releases the acceleration-level step omitted the
+                   quadratic-velocity constraint term (projectchrono/chrono#846);
+                   that was fixed on main in #852, which also made DoAssembly
+                   return ACCELERATION_INACCURATE when the acceleration solve
+                   is not accurate. Chrono documents its default PSOR solver as
+                   unsuitable for acceleration-level assembly, so residual
+                   errors here are expected; what is scored is whether Chrono
+                   says so. DoAssembly's return value is passed on with each
+                   answer: a wrong answer that came back flagged is "warned",
+                   one that came back reporting success is "silent".
   system-matrices  Chrono's own mass matrix M and constraint Jacobian Cq
                    (ChSystem::WriteSystemMatrices), with the saddle-point system
                        | M  Cq^T | | a   |   | f  |
@@ -435,6 +441,26 @@ class CartPoleFamily(Family):
 _FAMILY_CLS = {"chain": ChainFamily, "slidercrank": SliderCrankFamily,
                "cartpole": CartPoleFamily}
 
+# DoAssembly's exit flags that tell the caller the result should not be
+# trusted. Releases before the AssemblyAnalysis::ExitFlag enum returned a bool.
+_BAD_FLAGS = ("NOT_CONVERGED", "ACCELERATION_INACCURATE",
+              "UNSUPPORTED_CONTACTS", "UNSUPPORTED_UNILATERAL")
+
+
+def _assembly_flags(ch, flag):
+    """The warning DoAssembly's return value carries, if any, as a list."""
+    if isinstance(flag, bool) or flag is None:
+        return [] if flag in (True, None) else ["DoAssembly returned false"]
+    names = {getattr(ch, f"ExitFlag_{n}"): n for n in _BAD_FLAGS
+             if hasattr(ch, f"ExitFlag_{n}")}
+    try:
+        key = int(flag)
+    except (TypeError, ValueError):
+        return []
+    if key in names:
+        return [f"DoAssembly returned {names[key]}"]
+    return []
+
 
 def build(route: str, case):
     if route not in ROUTES:
@@ -445,9 +471,10 @@ def build(route: str, case):
         def accel(state):
             P0, V0 = fam.kin(np.asarray(state, dtype=float))
             mdl = fam.build(P0, V0)
-            mdl.sys.DoAssembly(0xFFFF)
+            flag = mdl.sys.DoAssembly(0xFFFF)
             P, V = mdl.state()
-            return fam.to_qdd(P, V, mdl.native_acc()), fam.generalised(P, V)
+            return (fam.to_qdd(P, V, mdl.native_acc()), fam.generalised(P, V),
+                    _assembly_flags(mdl.ch, flag))
         return accel
 
     def accel(state):

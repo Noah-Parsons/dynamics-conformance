@@ -43,8 +43,8 @@ better, the reference included.
 | Verdict | Meaning |
 |---|---|
 | **pass** | Agrees with the reference at every probe, or refuses a system that has no answer. |
-| **silent** | A wrong answer, with no error and no warning. This is the outcome that matters. |
-| **warned** | A wrong answer, but the engine emitted a warning. |
+| **silent** | A wrong answer, with no error, no warning and no status flag. This is the outcome that matters. |
+| **warned** | A wrong answer, but the engine emitted a warning, or flagged that answer itself (Chrono's `DoAssembly`, for example, returns a status with each result). A case is warned only if every wrong answer in it was flagged. |
 | **error** | The engine refused or crashed. That is acceptable behaviour, since you know something is wrong. |
 | **timeout** | No answer within 180 s. This is a missing answer, not a wrong one. |
 

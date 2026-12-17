@@ -50,6 +50,9 @@ def test_tolerance_is_widened_only_by_conditioning():
     ("logs", "chain/N=3", "warned"),
     ("raises", "chain/N=3", "error"),
     ("late-raise", "chain/N=3", "silent"),      # wrong outranks refused
+    ("flags-every-wrong", "chain/N=3", "warned"),  # every wrong answer flagged
+    ("flags-some-wrong", "chain/N=3", "silent"),   # one unflagged wrong answer
+    ("flags-only-right", "chain/N=3", "silent"),   # flags on right answers don't count
     ("raises", "near_singular/eps=0", "pass"),  # refusing the undefined is right
     ("exact", "near_singular/eps=0", "pass"),   # the reference itself refuses
     ("off-by-1pc", "near_singular/eps=0.1", "silent"),
