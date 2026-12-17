@@ -31,6 +31,7 @@ permissions:
   contents: write
   pages: write
   id-token: write
+  actions: write      # to delete this run's result artifacts once committed
 
 concurrency:
   group: conformance
@@ -127,7 +128,7 @@ jobs:
     runs-on: ubuntu-24.04
     environment:
       name: github-pages
-      url: ${{ steps.deploy.outputs.page_url }}
+      url: ${{ steps.deploy.outputs.page_url || steps.deploy-retry.outputs.page_url }}
     steps:
       # The newest main, not the commit that triggered this run: another run
       # may have published results since.
@@ -168,10 +169,30 @@ jobs:
             sleep $((i * 5))
           done
           exit 1
+      # The results are committed, so the per-release artifacts are no longer
+      # needed. deploy-pages looks the page up among this run's artifacts, and
+      # with a dozen result artifacts beside it that lookup has failed twice
+      # (9 and 16 December 2026); with only the page there it does not.
+      - name: remove result artifacts
+        if: needs.discover.outputs.any == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api "repos/${{ github.repository }}/actions/runs/${{ github.run_id }}/artifacts?per_page=100" \
+            --jq '.artifacts[] | select(.name | startswith("result-")) | .id' |
+            while read -r id; do gh api -X DELETE "repos/${{ github.repository }}/actions/artifacts/$id"; done
       - run: python -m conformance.site
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:
           path: _site
       - id: deploy
+        continue-on-error: true
+        uses: actions/deploy-pages@v4
+      # One retry after a pause: the artifact lookup is occasionally stale.
+      - name: wait before retrying the deployment
+        if: steps.deploy.outcome == 'failure'
+        run: sleep 60
+      - id: deploy-retry
+        if: steps.deploy.outcome == 'failure'
         uses: actions/deploy-pages@v4
